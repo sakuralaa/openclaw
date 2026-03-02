@@ -7,7 +7,11 @@ vi.mock("../pi-model-discovery.js", () => ({
 
 import { buildInlineProviderModels, resolveModel } from "./model.js";
 import {
+  GOOGLE_GEMINI_FLASH_TEMPLATE_MODEL,
+  GOOGLE_GEMINI_PRO_TEMPLATE_MODEL,
   buildOpenAICodexForwardCompatExpectation,
+  mockGoogleGeminiFlashTemplateModel,
+  mockGoogleGeminiProTemplateModel,
   GOOGLE_GEMINI_CLI_FLASH_TEMPLATE_MODEL,
   GOOGLE_GEMINI_CLI_PRO_TEMPLATE_MODEL,
   makeModel,
@@ -85,5 +89,29 @@ describe("pi embedded model e2e smoke", () => {
     const result = resolveModel("google-gemini-cli", "gemini-4-unknown", "/tmp/agent");
     expect(result.model).toBeUndefined();
     expect(result.error).toBe("Unknown model: google-gemini-cli/gemini-4-unknown");
+  });
+
+  it("builds a google forward-compat fallback for gemini-2.5-pro", () => {
+    mockGoogleGeminiProTemplateModel();
+
+    const result = resolveModel("google", "gemini-2.5-pro", "/tmp/agent");
+    expect(result.error).toBeUndefined();
+    expect(result.model).toMatchObject({
+      ...GOOGLE_GEMINI_PRO_TEMPLATE_MODEL,
+      id: "gemini-2.5-pro",
+      name: "gemini-2.5-pro",
+    });
+  });
+
+  it("builds a google forward-compat fallback for gemini-2.5-flash-image-preview", () => {
+    mockGoogleGeminiFlashTemplateModel();
+
+    const result = resolveModel("google", "gemini-2.5-flash-image-preview", "/tmp/agent");
+    expect(result.error).toBeUndefined();
+    expect(result.model).toMatchObject({
+      ...GOOGLE_GEMINI_FLASH_TEMPLATE_MODEL,
+      id: "gemini-2.5-flash-image-preview",
+      name: "gemini-2.5-flash-image-preview",
+    });
   });
 });

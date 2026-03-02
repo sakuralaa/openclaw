@@ -17,6 +17,46 @@ type SessionDefaultsSnapshot = {
   mainKey?: string;
 };
 
+type AgentModelConfigTarget = {
+  basePath: Array<string | number>;
+  existingModel: unknown;
+};
+
+export function resolveAgentModelConfigTarget(
+  configValue: Record<string, unknown> | null,
+  agentId: string,
+  defaultId: string | null,
+): AgentModelConfigTarget | null {
+  if (!configValue) {
+    return null;
+  }
+  const agents = (configValue as { agents?: { defaults?: { model?: unknown }; list?: unknown[] } }).agents;
+  if (defaultId && agentId === defaultId) {
+    return {
+      basePath: ["agents", "defaults", "model"],
+      existingModel: agents?.defaults?.model,
+    };
+  }
+  const list = agents?.list;
+  if (!Array.isArray(list)) {
+    return null;
+  }
+  const index = list.findIndex(
+    (entry) =>
+      entry &&
+      typeof entry === "object" &&
+      "id" in entry &&
+      (entry as { id?: string }).id === agentId,
+  );
+  if (index < 0) {
+    return null;
+  }
+  return {
+    basePath: ["agents", "list", index, "model"],
+    existingModel: (list[index] as { model?: unknown }).model,
+  };
+}
+
 function resolveSidebarChatSessionKey(state: AppViewState): string {
   const snapshot = state.hello?.snapshot as
     | { sessionDefaults?: SessionDefaultsSnapshot }

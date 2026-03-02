@@ -3,6 +3,7 @@ import type { ModelRegistry } from "@mariozechner/pi-coding-agent";
 import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles.js";
+import { listForwardCompatModels } from "../../agents/model-forward-compat.js";
 import {
   getCustomProviderApiKey,
   resolveAwsSdkEnvVarName,
@@ -116,6 +117,21 @@ export async function loadModelRegistry(cfg: OpenClawConfig) {
     availableKeys = undefined;
     if (!availabilityErrorMessage) {
       availabilityErrorMessage = formatErrorWithStack(err);
+    }
+  }
+  const existingKeys = new Set(models.map((model) => modelKey(model.provider, model.id)));
+  for (const extra of listForwardCompatModels(registry)) {
+    const key = modelKey(extra.model.provider, extra.model.id);
+    if (existingKeys.has(key)) {
+      continue;
+    }
+    existingKeys.add(key);
+    models.push(extra.model);
+    if (
+      availableKeys?.has(modelKey(extra.templateProvider, extra.templateModelId)) &&
+      !availableKeys.has(key)
+    ) {
+      availableKeys.add(key);
     }
   }
   return { registry, models, availableKeys, availabilityErrorMessage };

@@ -31,6 +31,23 @@ const DEFAULT_MODEL_ALIASES: Readonly<Record<string, string>> = {
   "gemini-flash": "google/gemini-3-flash-preview",
 };
 
+const GOOGLE_GEMINI_DEFAULT_MODELS = [
+  "google/gemini-3-pro-preview",
+  "google/gemini-3-flash-preview",
+  "google/gemini-2.5-pro",
+  "google/gemini-2.5-flash",
+  "google/gemini-2.5-flash-image-preview",
+  "google/gemini-3.1-pro-preview",
+  "google/gemini-3.1-flash-preview",
+] as const;
+
+const GOOGLE_GEMINI_CLI_DEFAULT_MODELS = [
+  "google-gemini-cli/gemini-3-pro-preview",
+  "google-gemini-cli/gemini-3-flash-preview",
+  "google-gemini-cli/gemini-3.1-pro-preview",
+  "google-gemini-cli/gemini-3.1-flash-preview",
+] as const;
+
 const DEFAULT_MODEL_COST: ModelDefinitionConfig["cost"] = {
   input: 0,
   output: 0,
@@ -119,6 +136,18 @@ function resolvePrimaryModelRef(raw?: string): string | null {
   }
   const aliasKey = trimmed.toLowerCase();
   return DEFAULT_MODEL_ALIASES[aliasKey] ?? trimmed;
+}
+
+function shouldSeedModelPack(params: {
+  primary: string | null;
+  modelKeys: string[];
+  provider: string;
+}): boolean {
+  const prefix = `${params.provider}/gemini-`;
+  if (params.primary?.startsWith(prefix)) {
+    return true;
+  }
+  return params.modelKeys.some((key) => key.startsWith(prefix));
 }
 
 export type SessionDefaultsOptions = {
@@ -313,13 +342,32 @@ export function applyModelDefaults(cfg: OpenClawConfig): OpenClawConfig {
     return mutated ? nextCfg : cfg;
   }
   const existingModels = existingAgent.models ?? {};
-  if (Object.keys(existingModels).length === 0) {
-    return mutated ? nextCfg : cfg;
-  }
+  const modelKeys = Object.keys(existingModels);
+  const primary = resolvePrimaryModelRef(
+    resolveAgentModelPrimaryValue(existingAgent.model) ?? undefined,
+  );
 
   const nextModels: Record<string, { alias?: string }> = {
     ...existingModels,
   };
+
+  const seedModelPack = (models: readonly string[]) => {
+    for (const modelId of models) {
+      if (nextModels[modelId]) {
+        continue;
+      }
+      nextModels[modelId] = {};
+      mutated = true;
+    }
+  };
+
+  if (shouldSeedModelPack({ primary, modelKeys, provider: "google" })) {
+    seedModelPack(GOOGLE_GEMINI_DEFAULT_MODELS);
+  }
+
+  if (shouldSeedModelPack({ primary, modelKeys, provider: "google-gemini-cli" })) {
+    seedModelPack(GOOGLE_GEMINI_CLI_DEFAULT_MODELS);
+  }
 
   for (const [alias, target] of Object.entries(DEFAULT_MODEL_ALIASES)) {
     const entry = nextModels[target];

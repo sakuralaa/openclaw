@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { parseSessionKey, resolveSessionDisplayName } from "./app-render.helpers.ts";
+import {
+  parseSessionKey,
+  resolveAgentModelConfigTarget,
+  resolveSessionDisplayName,
+} from "./app-render.helpers.ts";
 import type { SessionsListResult } from "./types.ts";
 
 type SessionRow = SessionsListResult["sessions"][number];
@@ -89,6 +93,53 @@ describe("parseSessionKey", () => {
       prefix: "",
       fallbackName: "something-unknown",
     });
+  });
+});
+
+describe("resolveAgentModelConfigTarget", () => {
+  it("targets agents.defaults.model for the default agent", () => {
+    expect(
+      resolveAgentModelConfigTarget(
+        {
+          agents: {
+            defaults: {
+              model: { primary: "google/gemini-2.5-pro" },
+            },
+          },
+        },
+        "main",
+        "main",
+      ),
+    ).toEqual({
+      basePath: ["agents", "defaults", "model"],
+      existingModel: { primary: "google/gemini-2.5-pro" },
+    });
+  });
+
+  it("targets agents.list[i].model for non-default agents", () => {
+    expect(
+      resolveAgentModelConfigTarget(
+        {
+          agents: {
+            defaults: {
+              model: { primary: "google/gemini-2.5-pro" },
+            },
+            list: [
+              { id: "research", model: { primary: "anthropic/claude-sonnet-4-6" } },
+            ],
+          },
+        },
+        "research",
+        "main",
+      ),
+    ).toEqual({
+      basePath: ["agents", "list", 0, "model"],
+      existingModel: { primary: "anthropic/claude-sonnet-4-6" },
+    });
+  });
+
+  it("returns null when the non-default agent entry does not exist", () => {
+    expect(resolveAgentModelConfigTarget({ agents: { list: [] } }, "research", "main")).toBeNull();
   });
 });
 

@@ -17,6 +17,7 @@ const {
   resolveKimiApiKey,
   resolveKimiModel,
   resolveKimiBaseUrl,
+  formatWebSearchExecutionLog,
   extractKimiCitations,
 } = __testing;
 
@@ -180,6 +181,55 @@ describe("web_search grok config resolution", () => {
   it("respects inlineCitations config", () => {
     expect(resolveGrokInlineCitations({ inlineCitations: true })).toBe(true);
     expect(resolveGrokInlineCitations({ inlineCitations: false })).toBe(false);
+  });
+});
+
+describe("formatWebSearchExecutionLog", () => {
+  it("reports the grounded Gemini model", () => {
+    expect(
+      formatWebSearchExecutionLog({
+        provider: "gemini",
+        query: "Panax quinquefolius chemical composition",
+        perplexityBaseUrl: "https://openrouter.ai/api/v1",
+        perplexityModel: "perplexity/sonar-pro",
+        grokModel: "grok-4-1-fast",
+        geminiModel: "gemini-2.5-pro",
+        kimiBaseUrl: "https://api.moonshot.ai/v1",
+        kimiModel: "moonshot-v1-128k",
+      }),
+    ).toBe(
+      'web_search: provider="gemini" model="gemini-2.5-pro" query="Panax quinquefolius chemical composition"',
+    );
+  });
+
+  it("reports Brave without a synthetic model", () => {
+    expect(
+      formatWebSearchExecutionLog({
+        provider: "brave",
+        query: "Panax quinquefolius CAS number",
+        perplexityBaseUrl: "https://openrouter.ai/api/v1",
+        perplexityModel: "perplexity/sonar-pro",
+        grokModel: "grok-4-1-fast",
+        geminiModel: "gemini-2.5-flash",
+        kimiBaseUrl: "https://api.moonshot.ai/v1",
+        kimiModel: "moonshot-v1-128k",
+      }),
+    ).toBe('web_search: provider="brave" query="Panax quinquefolius CAS number"');
+  });
+
+  it("reports the actual direct Perplexity request model", () => {
+    expect(
+      formatWebSearchExecutionLog({
+        provider: "perplexity",
+        query: 'Panax "quinquefolius" search',
+        perplexityBaseUrl: "https://api.perplexity.ai",
+        perplexityModel: "perplexity/sonar-pro",
+        grokModel: "grok-4-1-fast",
+        geminiModel: "gemini-2.5-flash",
+        kimiBaseUrl: "https://api.moonshot.ai/v1",
+        kimiModel: "moonshot-v1-128k",
+      }),
+    ).toBe('web_search: provider="perplexity" model="sonar-pro" query="Panax \\"quinquefolius\\" search"');
   });
 });
 

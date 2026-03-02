@@ -1,6 +1,8 @@
 import { type OpenClawConfig, loadConfig } from "../config/config.js";
+import type { ModelRegistry } from "@mariozechner/pi-coding-agent";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveOpenClawAgentDir } from "./agent-paths.js";
+import { listForwardCompatModels } from "./model-forward-compat.js";
 import { ensureOpenClawModelsJson } from "./models-config.js";
 
 const log = createSubsystemLogger("model-catalog");
@@ -195,8 +197,9 @@ export async function loadModelCatalog(params?: {
           | {
               getAll: () => Array<DiscoveredModel>;
             };
-      })(authStorage, join(agentDir, "models.json"));
+          })(authStorage, join(agentDir, "models.json"));
       const entries = Array.isArray(registry) ? registry : registry.getAll();
+      const seenKeys = new Set<string>();
       for (const entry of entries) {
         const id = String(entry?.id ?? "").trim();
         if (!id) {
@@ -213,7 +216,29 @@ export async function loadModelCatalog(params?: {
             : undefined;
         const reasoning = typeof entry?.reasoning === "boolean" ? entry.reasoning : undefined;
         const input = Array.isArray(entry?.input) ? entry.input : undefined;
+        const key = `${provider.toLowerCase()}::${id.toLowerCase()}`;
+        if (seenKeys.has(key)) {
+          continue;
+        }
+        seenKeys.add(key);
         models.push({ id, name, provider, contextWindow, reasoning, input });
+      }
+      if (!Array.isArray(registry)) {
+        for (const extra of listForwardCompatModels(registry as ModelRegistry)) {
+          const key = `${extra.model.provider.toLowerCase()}::${extra.model.id.toLowerCase()}`;
+          if (seenKeys.has(key)) {
+            continue;
+          }
+          seenKeys.add(key);
+          models.push({
+            id: extra.model.id,
+            name: extra.model.name,
+            provider: extra.model.provider,
+            contextWindow: extra.model.contextWindow,
+            reasoning: extra.model.reasoning,
+            input: extra.model.input,
+          });
+        }
       }
       mergeConfiguredOptInProviderModels({ config: cfg, models });
       applyOpenAICodexSparkFallback(models);

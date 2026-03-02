@@ -2,6 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { formatCliCommand } from "../../cli/command-format.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
+import { logInfo } from "../../logger.js";
 import { wrapWebContent } from "../../security/external-content.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
 import type { AnyAgentTool } from "./common.js";
@@ -599,6 +600,38 @@ function resolveGeminiModel(gemini?: GeminiConfig): string {
   const fromConfig =
     gemini && "model" in gemini && typeof gemini.model === "string" ? gemini.model.trim() : "";
   return fromConfig || DEFAULT_GEMINI_MODEL;
+}
+
+function formatWebSearchLogQuery(query: string): string {
+  const normalized = query.replace(/\s+/g, " ").trim();
+  const shortened = normalized.length > 120 ? `${normalized.slice(0, 117)}...` : normalized;
+  return shortened.replace(/"/g, '\\"');
+}
+
+function formatWebSearchExecutionLog(params: {
+  provider: (typeof SEARCH_PROVIDERS)[number];
+  query: string;
+  perplexityBaseUrl: string;
+  perplexityModel: string;
+  grokModel: string;
+  geminiModel: string;
+  kimiBaseUrl: string;
+  kimiModel: string;
+}): string {
+  const queryText = ` query="${formatWebSearchLogQuery(params.query)}"`;
+  if (params.provider === "perplexity") {
+    return `web_search: provider="perplexity" model="${resolvePerplexityRequestModel(params.perplexityBaseUrl, params.perplexityModel)}"${queryText}`;
+  }
+  if (params.provider === "grok") {
+    return `web_search: provider="grok" model="${params.grokModel}"${queryText}`;
+  }
+  if (params.provider === "gemini") {
+    return `web_search: provider="gemini" model="${params.geminiModel}"${queryText}`;
+  }
+  if (params.provider === "kimi") {
+    return `web_search: provider="kimi" model="${params.kimiModel}"${queryText}`;
+  }
+  return `web_search: provider="brave"${queryText}`;
 }
 
 async function withTrustedWebSearchEndpoint<T>(
@@ -1389,6 +1422,17 @@ export function createWebSearchTool(options?: {
     execute: async (_toolCallId, args) => {
       const perplexityAuth =
         provider === "perplexity" ? resolvePerplexityApiKey(perplexityConfig) : undefined;
+      const perplexityBaseUrl = resolvePerplexityBaseUrl(
+        perplexityConfig,
+        perplexityAuth?.source,
+        perplexityAuth?.apiKey,
+      );
+      const perplexityModel = resolvePerplexityModel(perplexityConfig);
+      const grokModel = resolveGrokModel(grokConfig);
+      const grokInlineCitations = resolveGrokInlineCitations(grokConfig);
+      const geminiModel = resolveGeminiModel(geminiConfig);
+      const kimiBaseUrl = resolveKimiBaseUrl(kimiConfig);
+      const kimiModel = resolveKimiModel(kimiConfig);
       const apiKey =
         provider === "perplexity"
           ? perplexityAuth?.apiKey
@@ -1448,6 +1492,18 @@ export function createWebSearchTool(options?: {
           docs: "https://docs.openclaw.ai/tools/web",
         });
       }
+      logInfo(
+        formatWebSearchExecutionLog({
+          provider,
+          query,
+          perplexityBaseUrl,
+          perplexityModel,
+          grokModel,
+          geminiModel,
+          kimiBaseUrl,
+          kimiModel,
+        }),
+      );
       const result = await runWebSearch({
         query,
         count: resolveSearchCount(count, DEFAULT_SEARCH_COUNT),
@@ -1459,17 +1515,13 @@ export function createWebSearchTool(options?: {
         search_lang,
         ui_lang,
         freshness,
-        perplexityBaseUrl: resolvePerplexityBaseUrl(
-          perplexityConfig,
-          perplexityAuth?.source,
-          perplexityAuth?.apiKey,
-        ),
-        perplexityModel: resolvePerplexityModel(perplexityConfig),
-        grokModel: resolveGrokModel(grokConfig),
-        grokInlineCitations: resolveGrokInlineCitations(grokConfig),
-        geminiModel: resolveGeminiModel(geminiConfig),
-        kimiBaseUrl: resolveKimiBaseUrl(kimiConfig),
-        kimiModel: resolveKimiModel(kimiConfig),
+        perplexityBaseUrl,
+        perplexityModel,
+        grokModel,
+        grokInlineCitations,
+        geminiModel,
+        kimiBaseUrl,
+        kimiModel,
       });
       return jsonResult(result);
     },
@@ -1492,6 +1544,7 @@ export const __testing = {
   resolveKimiApiKey,
   resolveKimiModel,
   resolveKimiBaseUrl,
+  formatWebSearchExecutionLog,
   extractKimiCitations,
   resolveRedirectUrl,
 } as const;

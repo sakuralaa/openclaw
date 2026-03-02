@@ -17,6 +17,14 @@ const ANTHROPIC_SONNET_TEMPLATE_MODEL_IDS = ["claude-sonnet-4-5", "claude-sonnet
 const ZAI_GLM5_MODEL_ID = "glm-5";
 const ZAI_GLM5_TEMPLATE_MODEL_IDS = ["glm-4.7"] as const;
 
+const GOOGLE_GEMINI_25_PRO_MODEL_ID = "gemini-2.5-pro";
+const GOOGLE_GEMINI_25_FLASH_MODEL_ID = "gemini-2.5-flash";
+const GOOGLE_GEMINI_25_FLASH_IMAGE_MODEL_ID = "gemini-2.5-flash-image-preview";
+const GOOGLE_GEMINI_3_1_PRO_PREFIX = "gemini-3.1-pro";
+const GOOGLE_GEMINI_3_1_FLASH_PREFIX = "gemini-3.1-flash";
+const GOOGLE_GEMINI_PRO_TEMPLATE_IDS = ["gemini-3-pro-preview"] as const;
+const GOOGLE_GEMINI_FLASH_TEMPLATE_IDS = ["gemini-3-flash-preview"] as const;
+
 // gemini-3.1-pro-preview / gemini-3.1-flash-preview are not yet in pi-ai's built-in
 // google-gemini-cli catalog. Clone the gemini-3-pro/flash-preview template so users
 // don't get "Unknown model" errors when Google releases a new minor version.
@@ -25,25 +33,35 @@ const GEMINI_3_1_FLASH_PREFIX = "gemini-3.1-flash";
 const GEMINI_3_1_PRO_TEMPLATE_IDS = ["gemini-3-pro-preview"] as const;
 const GEMINI_3_1_FLASH_TEMPLATE_IDS = ["gemini-3-flash-preview"] as const;
 
+export type ForwardCompatResolution = {
+  model: Model<Api>;
+  templateProvider: string;
+  templateModelId: string;
+};
+
 function cloneFirstTemplateModel(params: {
   normalizedProvider: string;
   trimmedModelId: string;
   templateIds: string[];
   modelRegistry: ModelRegistry;
   patch?: Partial<Model<Api>>;
-}): Model<Api> | undefined {
+}): ForwardCompatResolution | undefined {
   const { normalizedProvider, trimmedModelId, templateIds, modelRegistry } = params;
   for (const templateId of [...new Set(templateIds)].filter(Boolean)) {
     const template = modelRegistry.find(normalizedProvider, templateId) as Model<Api> | null;
     if (!template) {
       continue;
     }
-    return normalizeModelCompat({
-      ...template,
-      id: trimmedModelId,
-      name: trimmedModelId,
-      ...params.patch,
-    } as Model<Api>);
+    return {
+      model: normalizeModelCompat({
+        ...template,
+        id: trimmedModelId,
+        name: trimmedModelId,
+        ...params.patch,
+      } as Model<Api>),
+      templateProvider: normalizedProvider,
+      templateModelId: templateId,
+    };
   }
   return undefined;
 }
@@ -54,7 +72,7 @@ function resolveOpenAICodexGpt53FallbackModel(
   provider: string,
   modelId: string,
   modelRegistry: ModelRegistry,
-): Model<Api> | undefined {
+): ForwardCompatResolution | undefined {
   const normalizedProvider = normalizeProviderId(provider);
   const trimmedModelId = modelId.trim();
   if (!CODEX_GPT53_ELIGIBLE_PROVIDERS.has(normalizedProvider)) {
@@ -69,25 +87,33 @@ function resolveOpenAICodexGpt53FallbackModel(
     if (!template) {
       continue;
     }
-    return normalizeModelCompat({
-      ...template,
-      id: trimmedModelId,
-      name: trimmedModelId,
-    } as Model<Api>);
+    return {
+      model: normalizeModelCompat({
+        ...template,
+        id: trimmedModelId,
+        name: trimmedModelId,
+      } as Model<Api>),
+      templateProvider: normalizedProvider,
+      templateModelId: templateId,
+    };
   }
 
-  return normalizeModelCompat({
-    id: trimmedModelId,
-    name: trimmedModelId,
-    api: "openai-codex-responses",
-    provider: normalizedProvider,
-    baseUrl: "https://chatgpt.com/backend-api",
-    reasoning: true,
-    input: ["text", "image"],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: DEFAULT_CONTEXT_TOKENS,
-    maxTokens: DEFAULT_CONTEXT_TOKENS,
-  } as Model<Api>);
+  return {
+    model: normalizeModelCompat({
+      id: trimmedModelId,
+      name: trimmedModelId,
+      api: "openai-codex-responses",
+      provider: normalizedProvider,
+      baseUrl: "https://chatgpt.com/backend-api",
+      reasoning: true,
+      input: ["text", "image"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: DEFAULT_CONTEXT_TOKENS,
+      maxTokens: DEFAULT_CONTEXT_TOKENS,
+    } as Model<Api>),
+    templateProvider: normalizedProvider,
+    templateModelId: OPENAI_CODEX_TEMPLATE_MODEL_IDS[0],
+  };
 }
 
 function resolveAnthropic46ForwardCompatModel(params: {
@@ -99,7 +125,7 @@ function resolveAnthropic46ForwardCompatModel(params: {
   dashTemplateId: string;
   dotTemplateId: string;
   fallbackTemplateIds: readonly string[];
-}): Model<Api> | undefined {
+}): ForwardCompatResolution | undefined {
   const { provider, modelId, modelRegistry, dashModelId, dotModelId } = params;
   const normalizedProvider = normalizeProviderId(provider);
   if (normalizedProvider !== "anthropic") {
@@ -138,7 +164,7 @@ function resolveAnthropicOpus46ForwardCompatModel(
   provider: string,
   modelId: string,
   modelRegistry: ModelRegistry,
-): Model<Api> | undefined {
+): ForwardCompatResolution | undefined {
   return resolveAnthropic46ForwardCompatModel({
     provider,
     modelId,
@@ -155,7 +181,7 @@ function resolveAnthropicSonnet46ForwardCompatModel(
   provider: string,
   modelId: string,
   modelRegistry: ModelRegistry,
-): Model<Api> | undefined {
+): ForwardCompatResolution | undefined {
   return resolveAnthropic46ForwardCompatModel({
     provider,
     modelId,
@@ -168,6 +194,50 @@ function resolveAnthropicSonnet46ForwardCompatModel(
   });
 }
 
+function resolveGoogleGeminiForwardCompatModel(
+  provider: string,
+  modelId: string,
+  modelRegistry: ModelRegistry,
+): ForwardCompatResolution | undefined {
+  if (normalizeProviderId(provider) !== "google") {
+    return undefined;
+  }
+
+  const trimmed = modelId.trim();
+  const lower = trimmed.toLowerCase();
+
+  if (
+    lower === GOOGLE_GEMINI_25_PRO_MODEL_ID ||
+    lower === GOOGLE_GEMINI_3_1_PRO_PREFIX ||
+    lower === `${GOOGLE_GEMINI_3_1_PRO_PREFIX}-preview` ||
+    lower.startsWith(`${GOOGLE_GEMINI_3_1_PRO_PREFIX}-`)
+  ) {
+    return cloneFirstTemplateModel({
+      normalizedProvider: "google",
+      trimmedModelId: trimmed,
+      templateIds: [...GOOGLE_GEMINI_PRO_TEMPLATE_IDS],
+      modelRegistry,
+    });
+  }
+
+  if (
+    lower === GOOGLE_GEMINI_25_FLASH_MODEL_ID ||
+    lower === GOOGLE_GEMINI_25_FLASH_IMAGE_MODEL_ID ||
+    lower === GOOGLE_GEMINI_3_1_FLASH_PREFIX ||
+    lower === `${GOOGLE_GEMINI_3_1_FLASH_PREFIX}-preview` ||
+    lower.startsWith(`${GOOGLE_GEMINI_3_1_FLASH_PREFIX}-`)
+  ) {
+    return cloneFirstTemplateModel({
+      normalizedProvider: "google",
+      trimmedModelId: trimmed,
+      templateIds: [...GOOGLE_GEMINI_FLASH_TEMPLATE_IDS],
+      modelRegistry,
+    });
+  }
+
+  return undefined;
+}
+
 // gemini-3.1-pro-preview / gemini-3.1-flash-preview are not present in pi-ai's built-in
 // google-gemini-cli catalog yet. Clone the nearest gemini-3 template so users don't get
 // "Unknown model" errors when Google Gemini CLI gains new minor-version models.
@@ -175,7 +245,7 @@ function resolveGoogleGeminiCli31ForwardCompatModel(
   provider: string,
   modelId: string,
   modelRegistry: ModelRegistry,
-): Model<Api> | undefined {
+): ForwardCompatResolution | undefined {
   if (normalizeProviderId(provider) !== "google-gemini-cli") {
     return undefined;
   }
@@ -206,7 +276,7 @@ function resolveZaiGlm5ForwardCompatModel(
   provider: string,
   modelId: string,
   modelRegistry: ModelRegistry,
-): Model<Api> | undefined {
+): ForwardCompatResolution | undefined {
   if (normalizeProviderId(provider) !== "zai") {
     return undefined;
   }
@@ -221,25 +291,48 @@ function resolveZaiGlm5ForwardCompatModel(
     if (!template) {
       continue;
     }
-    return normalizeModelCompat({
-      ...template,
-      id: trimmed,
-      name: trimmed,
-      reasoning: true,
-    } as Model<Api>);
+    return {
+      model: normalizeModelCompat({
+        ...template,
+        id: trimmed,
+        name: trimmed,
+        reasoning: true,
+      } as Model<Api>),
+      templateProvider: "zai",
+      templateModelId: templateId,
+    };
   }
 
-  return normalizeModelCompat({
-    id: trimmed,
-    name: trimmed,
-    api: "openai-completions",
-    provider: "zai",
-    reasoning: true,
-    input: ["text"],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: DEFAULT_CONTEXT_TOKENS,
-    maxTokens: DEFAULT_CONTEXT_TOKENS,
-  } as Model<Api>);
+  return {
+    model: normalizeModelCompat({
+      id: trimmed,
+      name: trimmed,
+      api: "openai-completions",
+      provider: "zai",
+      reasoning: true,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: DEFAULT_CONTEXT_TOKENS,
+      maxTokens: DEFAULT_CONTEXT_TOKENS,
+    } as Model<Api>),
+    templateProvider: "zai",
+    templateModelId: ZAI_GLM5_TEMPLATE_MODEL_IDS[0],
+  };
+}
+
+function resolveForwardCompatModelMatch(
+  provider: string,
+  modelId: string,
+  modelRegistry: ModelRegistry,
+): ForwardCompatResolution | undefined {
+  return (
+    resolveOpenAICodexGpt53FallbackModel(provider, modelId, modelRegistry) ??
+    resolveAnthropicOpus46ForwardCompatModel(provider, modelId, modelRegistry) ??
+    resolveAnthropicSonnet46ForwardCompatModel(provider, modelId, modelRegistry) ??
+    resolveGoogleGeminiForwardCompatModel(provider, modelId, modelRegistry) ??
+    resolveZaiGlm5ForwardCompatModel(provider, modelId, modelRegistry) ??
+    resolveGoogleGeminiCli31ForwardCompatModel(provider, modelId, modelRegistry)
+  );
 }
 
 export function resolveForwardCompatModel(
@@ -247,11 +340,45 @@ export function resolveForwardCompatModel(
   modelId: string,
   modelRegistry: ModelRegistry,
 ): Model<Api> | undefined {
-  return (
-    resolveOpenAICodexGpt53FallbackModel(provider, modelId, modelRegistry) ??
-    resolveAnthropicOpus46ForwardCompatModel(provider, modelId, modelRegistry) ??
-    resolveAnthropicSonnet46ForwardCompatModel(provider, modelId, modelRegistry) ??
-    resolveZaiGlm5ForwardCompatModel(provider, modelId, modelRegistry) ??
-    resolveGoogleGeminiCli31ForwardCompatModel(provider, modelId, modelRegistry)
-  );
+  return resolveForwardCompatModelMatch(provider, modelId, modelRegistry)?.model;
+}
+
+const FORWARD_COMPAT_MODEL_CATALOG_CANDIDATES = [
+  { provider: "google", modelId: GOOGLE_GEMINI_25_PRO_MODEL_ID },
+  { provider: "google", modelId: GOOGLE_GEMINI_25_FLASH_MODEL_ID },
+  { provider: "google", modelId: GOOGLE_GEMINI_25_FLASH_IMAGE_MODEL_ID },
+  { provider: "google", modelId: `${GOOGLE_GEMINI_3_1_PRO_PREFIX}-preview` },
+  { provider: "google", modelId: `${GOOGLE_GEMINI_3_1_FLASH_PREFIX}-preview` },
+  { provider: "google-gemini-cli", modelId: `${GEMINI_3_1_PRO_PREFIX}-preview` },
+  { provider: "google-gemini-cli", modelId: `${GEMINI_3_1_FLASH_PREFIX}-preview` },
+] as const;
+
+export function listForwardCompatModels(modelRegistry: ModelRegistry): ForwardCompatResolution[] {
+  if (typeof modelRegistry.find !== "function") {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: ForwardCompatResolution[] = [];
+
+  for (const candidate of FORWARD_COMPAT_MODEL_CATALOG_CANDIDATES) {
+    if (modelRegistry.find(candidate.provider, candidate.modelId)) {
+      continue;
+    }
+    const resolved = resolveForwardCompatModelMatch(
+      candidate.provider,
+      candidate.modelId,
+      modelRegistry,
+    );
+    if (!resolved) {
+      continue;
+    }
+    const key = `${resolved.model.provider.toLowerCase()}/${resolved.model.id.toLowerCase()}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    out.push(resolved);
+  }
+
+  return out;
 }

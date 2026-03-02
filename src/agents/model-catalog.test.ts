@@ -246,4 +246,67 @@ describe("loadModelCatalog", () => {
     expect(matches).toHaveLength(1);
     expect(matches[0]?.name).toBe("Claude Opus 4.6");
   });
+
+  it("surfaces forward-compat Gemini models in the catalog when templates exist", async () => {
+    __setModelCatalogImportForTest(
+      async () =>
+        ({
+          discoverAuthStorage: () => ({}),
+          AuthStorage: class {},
+          ModelRegistry: class {
+            getAll() {
+              return [
+                {
+                  id: "gemini-3-pro-preview",
+                  provider: "google",
+                  name: "Gemini 3 Pro Preview",
+                  reasoning: true,
+                  contextWindow: 1048576,
+                  input: ["text", "image"],
+                },
+                {
+                  id: "gemini-3-flash-preview",
+                  provider: "google",
+                  name: "Gemini 3 Flash Preview",
+                  reasoning: false,
+                  contextWindow: 1048576,
+                  input: ["text", "image"],
+                },
+              ];
+            }
+
+            find(provider: string, modelId: string) {
+              const entries = this.getAll() as Array<{ provider: string; id: string }>;
+              return entries.find(
+                (entry) => entry.provider === provider && entry.id === modelId,
+              );
+            }
+          },
+        }) as unknown as PiSdkModule,
+    );
+
+    const result = await loadModelCatalog({ config: {} as OpenClawConfig });
+
+    expect(result).toContainEqual(
+      expect.objectContaining({
+        provider: "google",
+        id: "gemini-2.5-pro",
+        name: "gemini-2.5-pro",
+      }),
+    );
+    expect(result).toContainEqual(
+      expect.objectContaining({
+        provider: "google",
+        id: "gemini-2.5-flash-image-preview",
+        name: "gemini-2.5-flash-image-preview",
+      }),
+    );
+    expect(result).toContainEqual(
+      expect.objectContaining({
+        provider: "google",
+        id: "gemini-3.1-pro-preview",
+        name: "gemini-3.1-pro-preview",
+      }),
+    );
+  });
 });

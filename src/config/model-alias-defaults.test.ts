@@ -82,6 +82,47 @@ describe("applyModelDefaults", () => {
     );
   });
 
+  it("seeds google gemini models from the primary model", () => {
+    const cfg = {
+      agents: {
+        defaults: {
+          model: { primary: "google/gemini-3-pro-preview" },
+        },
+      },
+    } satisfies OpenClawConfig;
+
+    const next = applyModelDefaults(cfg);
+
+    expect(next.agents?.defaults?.models).toMatchObject({
+      "google/gemini-3-pro-preview": { alias: "gemini" },
+      "google/gemini-3-flash-preview": { alias: "gemini-flash" },
+      "google/gemini-2.5-pro": {},
+      "google/gemini-2.5-flash": {},
+      "google/gemini-2.5-flash-image-preview": {},
+      "google/gemini-3.1-pro-preview": {},
+      "google/gemini-3.1-flash-preview": {},
+    });
+  });
+
+  it("seeds google gemini cli models from the primary model", () => {
+    const cfg = {
+      agents: {
+        defaults: {
+          model: { primary: "google-gemini-cli/gemini-3-pro-preview" },
+        },
+      },
+    } satisfies OpenClawConfig;
+
+    const next = applyModelDefaults(cfg);
+
+    expect(next.agents?.defaults?.models).toMatchObject({
+      "google-gemini-cli/gemini-3-pro-preview": {},
+      "google-gemini-cli/gemini-3-flash-preview": {},
+      "google-gemini-cli/gemini-3.1-pro-preview": {},
+      "google-gemini-cli/gemini-3.1-flash-preview": {},
+    });
+  });
+
   it("fills missing model provider defaults", () => {
     const cfg = buildProxyProviderConfig();
 

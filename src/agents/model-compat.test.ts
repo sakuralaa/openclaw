@@ -3,7 +3,7 @@ import type { ModelRegistry } from "@mariozechner/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import { isModernModelRef } from "./live-model-filter.js";
 import { normalizeModelCompat } from "./model-compat.js";
-import { resolveForwardCompatModel } from "./model-forward-compat.js";
+import { listForwardCompatModels, resolveForwardCompatModel } from "./model-forward-compat.js";
 
 const baseModel = (): Model<Api> =>
   ({
@@ -225,5 +225,68 @@ describe("resolveForwardCompatModel", () => {
     });
     const model = resolveForwardCompatModel("openai", "claude-opus-4-6", registry);
     expect(model).toBeUndefined();
+  });
+
+  it("resolves google gemini 2.5 via gemini 3 templates", () => {
+    const registry = createRegistry({
+      "google/gemini-3-pro-preview": {
+        ...createTemplateModel("google", "gemini-3-pro-preview"),
+        api: "google-generative-ai",
+        input: ["text", "image"],
+        reasoning: true,
+      },
+      "google/gemini-3-flash-preview": {
+        ...createTemplateModel("google", "gemini-3-flash-preview"),
+        api: "google-generative-ai",
+        input: ["text", "image"],
+        reasoning: false,
+      },
+    });
+
+    const pro = resolveForwardCompatModel("google", "gemini-2.5-pro", registry);
+    const flash = resolveForwardCompatModel("google", "gemini-2.5-flash-image-preview", registry);
+
+    expect(pro?.id).toBe("gemini-2.5-pro");
+    expect(pro?.provider).toBe("google");
+    expect(pro?.reasoning).toBe(true);
+    expect(flash?.id).toBe("gemini-2.5-flash-image-preview");
+    expect(flash?.provider).toBe("google");
+    expect(flash?.input).toEqual(["text", "image"]);
+  });
+
+  it("lists forward-compat gemini models for catalog surfaces", () => {
+    const registry = createRegistry({
+      "google/gemini-3-pro-preview": {
+        ...createTemplateModel("google", "gemini-3-pro-preview"),
+        api: "google-generative-ai",
+        input: ["text", "image"],
+        reasoning: true,
+      },
+      "google/gemini-3-flash-preview": {
+        ...createTemplateModel("google", "gemini-3-flash-preview"),
+        api: "google-generative-ai",
+        input: ["text", "image"],
+      },
+      "google-gemini-cli/gemini-3-pro-preview": createTemplateModel(
+        "google-gemini-cli",
+        "gemini-3-pro-preview",
+      ),
+      "google-gemini-cli/gemini-3-flash-preview": createTemplateModel(
+        "google-gemini-cli",
+        "gemini-3-flash-preview",
+      ),
+    });
+
+    const models = listForwardCompatModels(registry).map(
+      (entry) => `${entry.model.provider}/${entry.model.id}`,
+    );
+
+    expect(models).toContain("google/gemini-2.5-pro");
+    expect(models).toContain("google/gemini-2.5-flash");
+    expect(models).toContain("google/gemini-2.5-flash-image-preview");
+    expect(models).toContain("google/gemini-3.1-pro-preview");
+    expect(models).toContain("google/gemini-3.1-flash-preview");
+    expect(models).toContain("google-gemini-cli/gemini-3.1-pro-preview");
+    expect(models).toContain("google-gemini-cli/gemini-3.1-flash-preview");
   });
 });
